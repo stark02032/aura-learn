@@ -4,7 +4,7 @@ Aura Learn is a local application for one trusted operating system user. Run the
 
 ## Report a security problem
 
-Use the repository’s private vulnerability reporting feature if enabled. Otherwise, contact the maintainer privately through the repository host. If neither route is available, request a private contact in an issue without including details. Never post credentials, callback URLs, pairing codes, browser cookies, private lessons or exports.
+Use the repository’s private vulnerability reporting feature if enabled. Otherwise, contact the maintainer privately through the repository host. If neither route is available, request a private contact in an issue without including details. Never post credentials, callback URLs, browser cookies, private lessons or exports.
 
 Include the affected release or commit, operating system, expected behaviour, observed impact and minimal reproduction using synthetic data. Avoid testing on another person’s computer or account.
 
@@ -12,7 +12,7 @@ Include the affected release or commit, operating system, expected behaviour, ob
 
 1. In AI settings, select **Disconnect all AI**. Stop and restart the Aura server to invalidate all browser sessions.
 2. Revoke access through the affected provider and review usage. Sign out of Antigravity if its account is affected.
-3. Generating a replacement code for the same provider invalidates an unused code. Never share a terminal screenshot containing a code.
+3. Decline unexpected sign-in requests. Only approve a provider request you initiated in Aura.
 4. Treat a shared study export as a disclosure of its contents. Revoking a sign-in cannot recall downloaded files.
 
 ## Release checks for maintainers

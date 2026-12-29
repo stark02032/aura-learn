@@ -29,7 +29,7 @@ run(node,str(root/'build.mjs'))
 run(node,'--check',str(root/'server.mjs'))
 base.mkdir(mode=0o700,parents=True,exist_ok=True)
 plist.parent.mkdir(parents=True,exist_ok=True)
-for name in ['server.mjs','pairing.mjs','media.mjs','media.py','acp.mjs','.media','public','node_modules/jose','node_modules/jszip/dist/jszip.min.js','node_modules/katex/dist','node_modules/lucide/dist/umd/lucide.min.js','node_modules/pdfjs-dist/build/pdf.mjs','node_modules/pdfjs-dist/build/pdf.worker.mjs']:
+for name in ['server.mjs','media.mjs','media.py','acp.mjs','.media','public','node_modules/jose','node_modules/jszip/dist/jszip.min.js','node_modules/katex/dist','node_modules/lucide/dist/umd/lucide.min.js','node_modules/pdfjs-dist/build/pdf.mjs','node_modules/pdfjs-dist/build/pdf.worker.mjs']:
     src,dest=root/name,base/name
     if name == ".media" and not src.is_dir():continue
     dest.parent.mkdir(parents=True,exist_ok=True)

@@ -1,8 +1,13 @@
 import { spawn } from "node:child_process";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { consumeCode } from "./pairing.mjs";
 import { handleMedia } from "./media.mjs";
-import { findAgy, acpInference, listGeminiModels } from "./acp.mjs";
+import {
+  findAgy,
+  acpInference,
+  listGeminiModels,
+  connectGoogle,
+  closeGoogle,
+} from "./acp.mjs";
 import http from "node:http";
 import fs from "node:fs";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
@@ -18,7 +23,7 @@ const issuer = "https://auth.openai.com",
   direct = "chatgpt.tokens.use.direct";
 const keys = createRemoteJWKSet(new URL(issuer + "/.well-known/jwks.json"));
 const random = () => randomBytes(32).toString("base64url");
-// Tokens live only in this process. A browser receives an opaque session ID.
+// ChatGPT tokens live only in this process. A browser receives an opaque session ID.
 const sessions = new Map();
 const context = new AsyncLocalStorage();
 const profile = () => context.getStore();
@@ -31,11 +36,11 @@ function sessionFor(req) {
     ?.slice(cookie.length + 1);
   const existing = sessions.get(id);
   if (existing?.until > Date.now()) return existing;
-  return { account: {}, paired: false, chatPaired: false };
+  return { account: {}, google: null };
 }
 function clearIfDisconnected(res) {
   const session = profile();
-  if (session.paired || session.chatPaired) {
+  if (session.google || session.account.access_token || session.pending) {
     bindSession(res);
     return;
   }
@@ -58,10 +63,21 @@ function bindSession(res) {
 }
 setInterval(() => {
   for (const [id, session] of sessions) {
-    if (session.until <= Date.now()) sessions.delete(id);
-    else if (session.pending?.until <= Date.now()) session.pending = null;
+    if (session.until <= Date.now()) {
+      sessions.delete(id);
+      session.account = {};
+      session.pending = null;
+      for (const job of session.inFlight || []) {
+        job.ac.abort();
+        job.res.destroy();
+      }
+      closeGoogle(session.google);
+      session.google = null;
+    } else if (session.pending?.until <= Date.now()) session.pending = null;
   }
 }, 60000).unref();
+for (const sig of ["SIGTERM", "SIGINT"])
+  process.once(sig, () => process.exit(0));
 const activeAborts = new Set();
 function authorize(res) {
   bindSession(res);
@@ -146,7 +162,6 @@ async function exchange(client_id, params, nonce) {
   };
 }
 const enabled = () =>
-  profile().chatPaired &&
   !!profile().account.access_token &&
   profile().account.scope?.split(" ").includes(direct);
 async function api(path, body, signal) {
@@ -335,10 +350,18 @@ async function inference(
   signal,
   report,
 ) {
-  if (model.startsWith("antigravity-acp:") && !profile().paired)
-    return { error: "Pair this browser in Gemini settings." };
+  if (model.startsWith("antigravity-acp:") && !profile().google)
+    return { error: "Sign in to Google in Gemini settings." };
   if (model.startsWith("antigravity-acp:"))
-    return acpInference(instructions, payload, files, signal, report, model);
+    return acpInference(
+      instructions,
+      payload,
+      files,
+      signal,
+      report,
+      model,
+      profile().google,
+    );
   if (model === "antigravity-acp")
     return { error: "Choose a Gemini model in AI settings." };
   const parts = [{ type: "input_text", text: JSON.stringify(payload) }];
@@ -614,10 +637,10 @@ async function handleRequest(req, res) {
     return res.writeHead(403).end();
   if (path === "/status")
     return json({
-      chatPaired: session.chatPaired,
+      expiresAt: session.until || null,
       enabled: enabled(),
       signed: !!account.access_token,
-      acp: { available: findAgy().available, paired: session.paired },
+      acp: { available: findAgy().available, connected: !!session.google },
       busy: activeAborts.size > 0,
     });
 
@@ -628,7 +651,7 @@ async function handleRequest(req, res) {
     ac,
     res,
     provider:
-      path === "/gemini-models"
+      path === "/gemini-models" || path === "/google-login"
         ? "gemini"
         : path === "/models"
           ? "chatgpt"
@@ -649,7 +672,6 @@ async function handleRequest(req, res) {
     if (path === "/auth/callback") {
       const a = session.pending;
       if (
-        !session.chatPaired ||
         req.method !== "GET" ||
         !a ||
         a.until < Date.now() ||
@@ -682,20 +704,16 @@ async function handleRequest(req, res) {
         .writeHead(303, { Location: enabled() ? "/?connected" : "/?denied" })
         .end();
     }
-    if (path === "/login" || path === "/models") {
-      if (!session.chatPaired)
-        return json({ error: "Pair this browser in ChatGPT settings." });
-      if (path === "/login") return json({ url: authorize(res) });
-    }
+    if (path === "/login") return json({ url: authorize(res) });
     if (path === "/logout" || path === "/disconnect") {
       stopProvider("chatgpt");
       if (path === "/disconnect") {
-        session.paired = false;
         stopProvider("gemini");
+        closeGoogle(session.google);
+        session.google = null;
       }
       session.pending = null;
       session.account = {};
-      session.chatPaired = false;
       clearIfDisconnected(res);
       let revoked = !account.refresh_token;
       try {
@@ -719,34 +737,41 @@ async function handleRequest(req, res) {
         return json({ revoked });
       }
     }
-    if (path === "/pair") {
-      let body = "";
-      for await (const chunk of req) {
-        body += chunk;
-        if (body.length > 256) return json({ error: "Invalid pairing code." });
+    if (path === "/google-login") {
+      if (session.google) return json({ connected: true });
+      if (session.connecting)
+        return json({ error: "Google sign-in is already open." });
+      session.connecting = true;
+      try {
+        const signal = AbortSignal.any([
+          ac.signal,
+          AbortSignal.timeout(10 * 60 * 1000),
+        ]);
+        const result = await connectGoogle(signal);
+        if (!result.profile) return json({ error: result.error });
+        if (signal.aborted || res.destroyed || session.until <= Date.now()) {
+          closeGoogle(result.profile);
+          return json({ error: "Sign-in expired. Please try again." });
+        }
+        session.google = result.profile;
+        bindSession(res);
+        return json({ connected: true });
+      } finally {
+        session.connecting = false;
       }
-      const { provider, code } = JSON.parse(body);
-      if (!consumeCode(provider, code))
-        return json({
-          error:
-            "Invalid or expired pairing code. Generate a new code for the selected provider.",
-        });
-      if (provider === "chatgpt") session.chatPaired = true;
-      else session.paired = true;
-      bindSession(res);
-      return json({ paired: true });
     }
-    if (path === "/unpair") {
+    if (path === "/google-logout") {
       stopProvider("gemini");
-      session.paired = false;
+      closeGoogle(session.google);
+      session.google = null;
       clearIfDisconnected(res);
-      return json({ paired: false });
+      return json({ connected: false });
     }
     if (path === "/gemini-models") {
-      if (!session.paired)
-        return json({ error: "Pair this browser in Gemini settings." });
+      if (!session.google)
+        return json({ error: "Sign in to Google in Gemini settings." });
       const signal = AbortSignal.any([ac.signal, AbortSignal.timeout(20000)]);
-      return json(await listGeminiModels(signal));
+      return json(await listGeminiModels(signal, session.google));
     }
     if (path === "/models") {
       const r = await api(
@@ -775,10 +800,10 @@ async function handleRequest(req, res) {
       if (typeof input?.model !== "string")
         return json({ error: "Choose a model in AI settings." });
       if (input.model.startsWith("antigravity-acp:")) {
-        if (!session.paired)
-          return json({ error: "Pair this browser in Gemini settings." });
+        if (!session.google)
+          return json({ error: "Sign in to Google in Gemini settings." });
       } else if (!enabled())
-        return json({ error: "Pair and sign in through ChatGPT settings." });
+        return json({ error: "Sign in through ChatGPT settings." });
       job.provider = input.model.startsWith("antigravity-acp:")
         ? "gemini"
         : "chatgpt";

@@ -858,19 +858,9 @@ document.onclick = async (e) => {
     if (act === "exportData") return exportDialog();
     if (act === "exportZip" || act === "exportJson")
       return await exportStudy(act === "exportZip");
-    if (act === "copyCommand") {
-      try {
-        await navigator.clipboard.writeText($("#pairCommand").textContent);
-        b.textContent = "Copied";
-      } catch {
-        $("#pairNotice").textContent =
-          "Select the command and copy it manually.";
-      }
-      return;
-    }
-    if (act === "pairProvider") return await pairBrowser(arg, b);
-    if (act === "unpair") {
-      await api("unpair");
+    if (act === "googleLogin") return await googleSignIn();
+    if (act === "googleLogout") {
+      await api("google-logout");
       localStorage.removeItem("preferredGemini");
       localStorage.removeItem(feedbackKey(true));
       return location.reload();
@@ -883,7 +873,7 @@ document.onclick = async (e) => {
     if (act === "disconnectAll")
       return pop(
         "Disconnect all AI?",
-        "This ends both AI connections for this browser and returns to local mode. Your library stays here. Other tabs using this profile will also lose access. To sign out of Google, use Antigravity separately.",
+        "This ends both AI connections for this browser and returns to local mode. Your library stays here. Other tabs using this profile will also lose access. Your regular browser and CLI accounts stay signed in.",
         btn("settings", "Cancel", "", "outline") +
           btn("endConnections", "Disconnect all AI", "unplug", "primary"),
       );

@@ -19,7 +19,7 @@ try {
       r.fulfill({ path: "public/app.js", contentType: "text/javascript" }),
     );
   for (const [path, json] of Object.entries({
-    status: { chatPaired: true, enabled: true, signed: true },
+    status: { enabled: true, signed: true },
     models: { models: [["test", "Test"]] },
     tutor: { text: "Remember the units." },
     transcribe: { text: "Check the transcript." },

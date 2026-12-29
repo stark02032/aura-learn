@@ -19,7 +19,10 @@ export function findAgy() {
   for (const p of candidates) {
     try {
       if (!path.isAbsolute(p) || !fs.statSync(p).isFile()) continue;
-      fs.accessSync(p, fs.constants.X_OK);
+      fs.accessSync(
+        p,
+        p.endsWith(".mjs") ? fs.constants.R_OK : fs.constants.X_OK,
+      );
       return { available: true, path: p };
     } catch {}
   }
@@ -50,8 +53,50 @@ function extractText(update) {
   return "";
 }
 
-export async function listGeminiModels(signal) {
-  return acpInferenceOnce("", {}, [], signal, undefined, null);
+// Never let a request supply a directory or inherit the operator's CLI profile.
+const profiles = new Set();
+export function closeGoogle(profile) {
+  if (!profiles.delete(profile)) return;
+  for (const child of profile.children) child.kill();
+  try {
+    fs.rmSync(profile.home, { recursive: true, force: true, maxRetries: 3 });
+  } catch {
+    console.warn("Could not remove temporary Google profile.");
+  }
+}
+process.once("exit", () => {
+  for (const profile of profiles) closeGoogle(profile);
+});
+
+export async function connectGoogle(signal) {
+  const profile = {
+    home: fs.mkdtempSync(path.join(os.tmpdir(), "aura-google-")),
+    children: new Set(),
+  };
+  profiles.add(profile);
+  const result = await acpInferenceOnce(
+    "",
+    {},
+    [],
+    signal,
+    undefined,
+    null,
+    profile,
+    true,
+  ).catch(() => ({ error: "Unable to create an isolated Google session." }));
+  if (!result.authenticated || signal.aborted) {
+    closeGoogle(profile);
+    return {
+      error: signal.aborted
+        ? "Google sign-in cancelled or timed out."
+        : result.error || "Google sign-in was not completed.",
+    };
+  }
+  return { profile };
+}
+
+export async function listGeminiModels(signal, profile) {
+  return acpInferenceOnce("", {}, [], signal, undefined, null, profile);
 }
 
 function geminiOptions(session) {
@@ -74,6 +119,7 @@ export async function acpInference(
   signal,
   report,
   model,
+  profile,
 ) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const res = await acpInferenceOnce(
@@ -83,6 +129,7 @@ export async function acpInference(
       signal,
       report,
       model,
+      profile,
     );
     if (!res.error || signal?.aborted || attempt === 2) return res;
     if (
@@ -102,12 +149,16 @@ async function acpInferenceOnce(
   signal,
   report,
   model,
+  profile,
+  login = false,
 ) {
+  if (!profiles.has(profile) || signal?.aborted)
+    return { error: "Google login required. Open Gemini settings." };
   const bin = findAgy();
   if (!bin.available) {
     return {
       error:
-        "Antigravity CLI (agy) was not found. Install Google Antigravity CLI and run `agy acp --login` to use Antigravity ACP.",
+        "Antigravity CLI (agy) was not found. Install Google Antigravity CLI, then choose Continue with Google.",
     };
   }
 
@@ -155,20 +206,40 @@ async function acpInferenceOnce(
       : [bin.path];
     child = spawn(
       command[0],
-      [...command.slice(1), "acp", "--sandbox", "--disable-telemetry"],
+      [
+        ...command.slice(1),
+        "acp",
+        "--sandbox",
+        "--disable-telemetry",
+        "--include-default-customizations=false",
+        "--gemini-dir",
+        path.join(profile.home, ".gemini"),
+        "--app-data-dir",
+        path.basename(profile.home),
+      ],
       {
         cwd: workDir,
         // Leave unrelated API keys, tokens and development secrets out of the agent process.
-        env: Object.fromEntries(
-          Object.entries(process.env).filter(([key]) =>
-            /^(PATH|HOME|LANG|LC_ALL|USER|LOGNAME|TMP|TEMP|TMPDIR|USERPROFILE|LOCALAPPDATA|APPDATA|SYSTEMROOT|WINDIR|COMSPEC|PATHEXT|XDG_CONFIG_HOME|XDG_DATA_HOME|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS)$/i.test(
-              key,
+        env: {
+          ...Object.fromEntries(
+            Object.entries(process.env).filter(([key]) =>
+              /^(PATH|LANG|LC_ALL|USER|LOGNAME|TMP|TEMP|TMPDIR|SYSTEMROOT|WINDIR|COMSPEC|PATHEXT|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY)$/i.test(
+                key,
+              ),
             ),
           ),
-        ),
+          HOME: profile.home,
+          USERPROFILE: profile.home,
+          LOCALAPPDATA: profile.home,
+          APPDATA: profile.home,
+          XDG_CONFIG_HOME: profile.home,
+          XDG_DATA_HOME: profile.home,
+          XDG_CACHE_HOME: profile.home,
+        },
         stdio: ["pipe", "pipe", "pipe"],
       },
     );
+    profile.children.add(child);
     child.stdin.on("error", () => {});
     child.on("error", (err) => {
       for (const { reject } of pending.values()) reject(err);
@@ -218,7 +289,12 @@ async function acpInferenceOnce(
         const { resolve, reject } = pending.get(msg.id);
         pending.delete(msg.id);
         if (msg.error)
-          reject(new Error(msg.error.message || "ACP request failed"));
+          reject(
+            Object.assign(
+              new Error(msg.error.message || "ACP request failed"),
+              { code: msg.error.code },
+            ),
+          );
         else resolve(msg.result);
         return;
       }
@@ -292,6 +368,7 @@ async function acpInferenceOnce(
     });
 
     child.on("close", (code) => {
+      profile.children.delete(child);
       if (signal) signal.removeEventListener("abort", onAbort);
       for (const { reject } of pending.values()) {
         reject(new Error(`Antigravity ACP exited (${code})`));
@@ -299,7 +376,7 @@ async function acpInferenceOnce(
       pending.clear();
     });
 
-    await request("initialize", {
+    const agent = await request("initialize", {
       protocolVersion: 1,
       clientCapabilities: {
         fs: { readTextFile: true, writeTextFile: false },
@@ -308,10 +385,30 @@ async function acpInferenceOnce(
       clientInfo: { name: "AuraLearn", version: "1.0.0" },
     });
 
+    if (login) {
+      if (!agent?.authMethods?.some((m) => m.id === "oauth-personal"))
+        return {
+          error:
+            "This Antigravity version does not support browser sign-in. Update the CLI and try again.",
+        };
+      // Refuse silently inherited credentials, including credentials outside the new home.
+      try {
+        await request("session/new", { cwd: workDir, mcpServers: [] });
+        return {
+          error:
+            "A previous Google session was detected. Aura stopped to protect that account.",
+        };
+      } catch (e) {
+        if (e.code !== -32000 && !/authentication required/i.test(e.message))
+          throw e;
+      }
+      await request("authenticate", { methodId: "oauth-personal" });
+    }
     const session = await request("session/new", {
       cwd: workDir,
       mcpServers: [],
     });
+    if (login) return { authenticated: !!session?.sessionId };
     const models = geminiOptions(session);
     if (model === null) return { models };
     if (!models.some(([id]) => id === model))
@@ -343,17 +440,26 @@ async function acpInferenceOnce(
     if (!finalText || finalText.startsWith("⚠")) {
       return {
         error:
-          "Antigravity ACP returned an empty response. Check `agy acp --login` and try again.",
+          "Antigravity ACP returned an empty response. Check your Google sign-in and try again.",
       };
     }
     return { text: finalText };
   } catch (err) {
+    if (login)
+      return {
+        error:
+          "Google sign-in did not finish. Check your browser and Antigravity installation, then retry.",
+      };
     return {
       error:
         "Antigravity could not complete the request. Check your CLI installation and login.",
     };
   } finally {
     if (child && child.exitCode === null && !child.killed) child.kill();
-    fs.rmSync(workDir, { recursive: true, force: true });
+    try {
+      fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 3 });
+    } catch {
+      console.warn("Could not remove temporary material directory.");
+    }
   }
 }

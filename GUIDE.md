@@ -1,6 +1,6 @@
 # Studying with Aura Learn
 
-[Setup and AI pairing](README.md) · [Privacy and accounts](PRIVACY.md)
+[Setup and AI sign-in](README.md) · [Privacy and accounts](PRIVACY.md)
 
 ## Study a derivation
 

@@ -34,7 +34,7 @@ try {
         }),
     );
   await p.route("**/status", (r) =>
-    r.fulfill({ json: { chatPaired: true, enabled: false, signed: false } }),
+    r.fulfill({ json: { enabled: false, signed: false } }),
   );
   await p.route("**/generate", (r) => r.abort());
   await p.route("**/login", (r) =>
@@ -341,7 +341,7 @@ try {
   await p.goto("http://127.0.0.1:13971/auth/callback?state=invalid");
   await p.getByText("AI connection unavailable").waitFor();
   await p.route("**/status", (r) =>
-    r.fulfill({ json: { chatPaired: true, enabled: true, signed: true } }),
+    r.fulfill({ json: { enabled: true, signed: true } }),
   );
   await p.route("**/models", (r) =>
     r.fulfill({ json: { models: [["mock", "Mock"]] } }),
@@ -543,10 +543,9 @@ try {
   await p.route("**/status", (r) =>
     r.fulfill({
       json: {
-        chatPaired: true,
         enabled: true,
         signed: true,
-        acp: { available: true, paired: true },
+        acp: { available: true, connected: true },
       },
     }),
   );
@@ -577,7 +576,7 @@ try {
     .filter({ hasText: "ChatGPT plan" })
     .waitFor();
   await p.route("**/status", (r) =>
-    r.fulfill({ json: { chatPaired: true, enabled: false, signed: false } }),
+    r.fulfill({ json: { enabled: false, signed: false } }),
   );
   await p.route("https://auth.openai.com/**", (r) =>
     r.fulfill({ body: "Login redirect" }),

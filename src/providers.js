@@ -11,54 +11,30 @@ function isGemini(id) {
 function feedbackKey(google) {
   return google ? "autoCoachGemini" : "autoCoachChatGPT";
 }
-function showPairing(google) {
-  const provider = google ? "gemini" : "chatgpt";
-  const command =
-    (/Win/.test(navigator.platform) ? "npm.cmd" : "npm") +
-    " run pair -- " +
-    provider;
-  const name = google ? "Gemini" : "ChatGPT";
-  modal.innerHTML = `<h2>Pair this browser with ${name}</h2>
-  <p>Pairing lets this browser use ${name} on this computer for the current AI session, up to 12 hours.</p>
-  <ol class="pairSteps">
-    <li>${google ? "Sign in to your own Google account with Antigravity CLI. Verify the account before pairing." : "After pairing, you’ll sign in with your own ChatGPT account."}</li>
-    <li>Open a terminal in the Aura Learn project folder. Run this command.<div class="line"><code id="pairCommand">${command}</code>${btn("copyCommand", "Copy command", "copy", "outline")}</div></li>
-    <li>Enter the code within five minutes. It works once, only for ${name}. Keep it private.</li>
-  </ol>
-  <label for="pairCode">Pairing code</label>
-  <input type="password" id="pairCode" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="16">
-  <small role="status" id="pairNotice"></small>
-  <div class="line foot">${btn("pairProvider:" + provider, "Pair browser", "link", "primary")}${btn("settings", "Back", "", "outline")}</div>`;
-  modal.showModal();
-  paint();
-  $("#pairCode").focus();
-  $("#pairCode").onkeydown = (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      modal.querySelector('[data-act^="pairProvider:"]').click();
-    }
-  };
-}
-async function pairBrowser(provider, button) {
-  const field = $("#pairCode"),
-    notice = $("#pairNotice");
-  const code = field.value.trim();
-  field.value = "";
-  if (code.length !== 16) {
-    notice.textContent = "Enter the 16-character code from your terminal.";
-    return;
-  }
-  button.disabled = true;
+async function googleSignIn() {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  pop(
+    "Sign in with Google",
+    '<span id="googleProgress" role="status">Complete sign-in in your default browser, then return here. Only approve a request you started. This step expires in 10 minutes.</span>',
+    btn("close", "Cancel", "", "outline"),
+  );
+  const marker = $("#googleProgress");
+  modal.addEventListener("close", cancel, { once: true });
   try {
-    await api("pair", { provider, code });
+    await api("google-login", {}, controller.signal);
+    if (modal.open && marker.isConnected) await providerSettings(true);
   } catch (error) {
-    notice.textContent = error.message;
-    button.disabled = false;
-    field.focus();
-    return;
+    if (!controller.signal.aborted && marker.isConnected)
+      pop(
+        "Google sign-in unavailable",
+        esc(error.message),
+        btn("googleLogin", "Try again", "", "primary") +
+          btn("settings", "Back"),
+      );
+  } finally {
+    modal.removeEventListener("close", cancel);
   }
-  if (modal.open && field.isConnected)
-    await providerSettings(provider === "gemini");
 }
 function settings() {
   const active = !cloud ? "local" : isGemini(model) ? "google" : "openai";
@@ -103,28 +79,37 @@ async function providerSettings(google) {
   const current = () => modal.open && marker.isConnected;
   const auth = await api("status");
   if (!current()) return;
-  const paired = google ? auth.acp?.paired : auth.chatPaired;
-  const logout = paired
-    ? btn(
-        google ? "unpair" : "logout",
-        !google && auth.signed ? "Sign out & disconnect" : "Disconnect browser",
-        "",
-        "outline",
-      )
+  const connected = google ? auth.acp?.connected : auth.signed;
+  const logout = connected
+    ? btn(google ? "googleLogout" : "logout", "Disconnect", "", "outline")
     : "";
   if (google && !auth.acp?.available)
     return pop(
       title,
-      "Install Google Antigravity CLI and make agy available on PATH. For a personal account, sign in from Terminal with <code>agy acp --login</code>.",
+      'Install the <a href="https://antigravity.google/docs/ide/extensions/acp/" target="_blank" rel="noopener noreferrer">Antigravity CLI</a> on this computer, then reopen Gemini settings. Aura uses a separate sign-in for this browser.',
       logout + back,
     );
-  if (!paired) return showPairing(google);
+  if (google && !connected)
+    return pop(
+      title,
+      "Choose your own Google account in the browser window opened by Antigravity. Aura starts a separate profile for this connection. Usage limits may apply.",
+      btn("googleLogin", "Continue with Google", "", "primary") + back,
+    );
   if (!google && !auth.enabled)
     return pop(
       title,
-      "Sign in with OpenAI and grant plan access to list available models. Usage and credit limits may apply.",
+      "Sign in with your own ChatGPT account and grant plan access. Usage and credit limits may apply.",
       btn("login", "Continue with ChatGPT", "", "primary") + logout + back,
     );
+  const expiry = auth.expiresAt
+    ? "Connected until " +
+      new Date(auth.expiresAt).toLocaleString(undefined, {
+        weekday: "short",
+        hour: "numeric",
+        minute: "2-digit",
+      }) +
+      " or until Aura restarts."
+    : "";
   marker.textContent = "Loading available models…";
   const result = await api(google ? "gemini-models" : "models").catch(
     () => ({}),
@@ -134,7 +119,7 @@ async function providerSettings(google) {
     return pop(
       title,
       google
-        ? "No Gemini models available. Check your CLI version and account. For personal accounts, run <code>agy acp --login</code> in Terminal, then retry."
+        ? "No Gemini models available. Check your account access and CLI version, or disconnect and sign in again."
         : "No models available. Check your connection and plan access.",
       btn(google ? "google" : "openai", "Retry") + logout + back,
     );
@@ -149,7 +134,7 @@ async function providerSettings(google) {
     .join("");
   pop(
     title,
-    `AI actions send relevant materials and study context to ${google ? "Google through Antigravity" : "OpenAI"}. Usage limits may apply. ${google ? "" : manageUsage()} <br><br><label>Model <select id="providerModel">${options}</select></label><br><br>${btn("autoCoach:" + (google ? "google" : "openai"), localStorage.getItem(feedbackKey(google)) === "on" ? "Auto feedback on" : "Auto feedback off", "sparkles", "outline")}<br><small>Automatic feedback sends unmatched attempts when you check answers.</small>`,
+    `<small>${esc(expiry)}</small><br>AI actions send relevant materials and study context to ${google ? "Google through Antigravity" : "OpenAI"}. Usage limits may apply. ${google ? "" : manageUsage()} <br><br><label>Model <select id="providerModel">${options}</select></label><br><br>${btn("autoCoach:" + (google ? "google" : "openai"), localStorage.getItem(feedbackKey(google)) === "on" ? "Auto feedback on" : "Auto feedback off", "sparkles", "outline")}<br><small>Automatic feedback sends unmatched attempts when you check answers.</small>`,
     btn(
       google ? "acp" : "ai",
       google ? "Use Gemini" : "Use ChatGPT",

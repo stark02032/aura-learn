@@ -2,7 +2,6 @@ import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import JSZip from "jszip";
-import { issueCode } from "./pairing.mjs";
 
 const origin = "http://127.0.0.1:13971";
 const browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -41,17 +40,9 @@ try {
       })
     );
   };
-  assert.match((await post(a, "login")).error, /Pair/);
-  assert.match((await post(a, "models")).error, /Pair/);
-  assert.match((await post(a, "generate", { model: "mock" })).error, /Pair/);
-  const expired = issueCode("chatgpt", Date.now() - 301000);
-  assert((await post(a, "pair", { provider: "chatgpt", code: expired })).error);
-  const replaced = issueCode("chatgpt");
-  const openai = issueCode("chatgpt");
-  assert(
-    (await post(a, "pair", { provider: "chatgpt", code: replaced })).error,
-  );
-  assert((await post(a, "pair", { provider: "gemini", code: openai })).error);
+  assert.match((await post(a, "models")).error, /Reconnect/);
+  assert.match((await post(a, "generate", { model: "mock" })).error, /Sign in/);
+  assert.match((await post(a, "gemini-models")).error, /Sign in/);
   const action = (act) =>
     a
       .locator('[data-act="' + act + '"]:visible')
@@ -59,16 +50,9 @@ try {
       .click();
   await action("settings");
   await action("openai");
-  await a.locator("#pairCode").fill(openai);
-  await action("pairProvider:chatgpt");
   await a.locator('[data-act="login"]').waitFor();
-  assert((await post(b, "pair", { provider: "chatgpt", code: openai })).error);
-  assert.equal(
-    (await post(b, "pair", { provider: "chatgpt", code: issueCode("chatgpt") }))
-      .paired,
-    true,
-  );
-  assert.equal((await post(a, "status")).acp.paired, false);
+  assert.equal(await a.locator("dialog input").count(), 0);
+  assert.equal((await post(a, "status")).acp.connected, false);
   const one = await callback(a, "one"),
     two = await callback(b, "two");
   await a.goto(one);
@@ -82,15 +66,18 @@ try {
   await post(b, "logout");
   assert.equal((await post(a, "status")).signed, true);
   assert.equal((await post(b, "status")).signed, false);
-  assert.match((await post(b, "login")).error, /Pair/);
-  const code = issueCode("gemini");
-  assert.equal(
-    (await post(a, "pair", { provider: "gemini", code })).paired,
-    true,
-  );
-  assert((await post(b, "pair", { provider: "gemini", code })).error);
-  assert.equal((await post(b, "status")).acp.paired, false);
-  assert.match((await post(b, "gemini-models")).error, /Pair/);
+  const before = Date.now();
+  await action("settings");
+  await action("google");
+  await a.locator('[data-act="googleLogin"]').waitFor();
+  assert.equal((await post(a, "status")).acp.connected, false);
+  await action("googleLogin");
+  await a.locator('[data-act="acp"]').waitFor();
+  assert.equal((await post(a, "status")).acp.connected, true);
+  const remaining = (await post(a, "status")).expiresAt - before;
+  assert(remaining > 11 * 3600000 && remaining <= 12 * 3600000);
+  assert.equal((await post(b, "status")).acp.connected, false);
+  assert.match((await post(b, "gemini-models")).error, /Sign in/);
   assert.match(
     (
       await post(b, "tutor", {
@@ -98,13 +85,16 @@ try {
         question: "Test",
       })
     ).error,
-    /Pair/,
+    /Sign in/,
   );
-  await post(a, "unpair");
+  await action("acp");
+  await a.reload();
+  assert.equal((await post(a, "status")).acp.connected, true);
+  await post(a, "google-logout");
   assert.equal((await post(a, "status")).signed, true);
-  assert.equal((await post(a, "status")).acp.paired, false);
+  assert.equal((await post(a, "status")).acp.connected, false);
   console.log(
-    "Passed concurrent login, model isolation, logout and one-time Gemini pairing",
+    "Passed code-free Google and ChatGPT sign-in, session lifetime and isolation",
   );
 
   await a.evaluate(() => {
@@ -145,21 +135,16 @@ try {
       raw,
       /private-canary|private-one|access_token|refresh_token|id_token/,
     );
-    assert(!raw.includes(code));
-    assert(!raw.includes(openai));
+    assert(!raw.includes("test-login"));
     await click("close");
   }
-  assert(
-    (await post(a, "pair", { provider: "gemini", code: issueCode("gemini") }))
-      .paired,
-  );
+  assert((await post(a, "google-login")).connected);
   await action("settings");
   await action("disconnectAll");
   await Promise.all([a.waitForEvent("load"), action("endConnections")]);
   const after = await post(a, "status");
   assert.equal(after.signed, false);
-  assert.equal(after.chatPaired, false);
-  assert.equal(after.acp.paired, false);
+  assert.equal(after.acp.connected, false);
   await a.locator("#source").waitFor();
   assert.equal(await a.inputValue("#source"), "Draft for export");
   console.log("Passed disconnect all and draft preservation");

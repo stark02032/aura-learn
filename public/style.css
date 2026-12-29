@@ -1925,8 +1925,3 @@ dialog:has(.earlyStudy) #jobDetail {
     grid-column: 1/-1;
   }
 }
-.pairSteps {padding-left: 22px; line-height: 1.55;}
-.pairSteps li {padding: 5px 0;}
-#pairCommand {background: #eef3ed; border-radius: 8px; padding: 9px; overflow-wrap: anywhere;}
-#pairCode {display:block; width:100%; margin:8px 0; letter-spacing:.18em;}
-#pairNotice {display:block; color:#993f24;}

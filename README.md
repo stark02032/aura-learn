@@ -31,31 +31,26 @@ After replacing an older copy, rerun `npm ci` in the project directory. Keep the
 
 Select **Export data** in the sidebar. **Download ZIP** creates a local archive with `study-data.json` and original attachments under `originals/`. The JSON links each original by its path. **JSON only** exports the same study records with file metadata and omits the attachment bytes. Both include saved lessons, practice history, notes, chats, drafts, interrupted generation, checkpoints and study preferences for this browser.
 
-Wait for edits to save before exporting. ZIP creation needs browser memory and is limited to 1 GiB of inputs. If necessary, export JSON and download originals individually from saved lessons. Exports are unencrypted, may include anything you entered or attached and should be kept private. Neither format includes login sessions or pairing codes from Aura’s authentication system. Aura currently has no restore function.
+Wait for edits to save before exporting. ZIP creation needs browser memory and is limited to 1 GiB of inputs. If necessary, export JSON and download originals individually from saved lessons. Exports are unencrypted, may include anything you entered or attached and should be kept private. Neither format includes login sessions or provider credentials from Aura’s authentication system. Aura currently has no restore function.
 
 ## Optional AI
 
 Every page opens in local mode. Opening **AI settings** shows the choices without contacting either provider. Choose a provider to begin. Each person uses their own accounts on their own installation.
 
-### Pair your browser
+### Sign in with your own account
 
-1. In **AI settings**, select **ChatGPT settings** or **Gemini settings**. For Gemini, install [Antigravity CLI](https://antigravity.google/docs/ide/extensions/acp/) and verify your Google account in `agy` first. For personal accounts you can use `agy acp --login`.
-2. In a second terminal, open the project folder under the same OS account as the server. Run the command shown in the pairing dialog.
-3. Paste the 16-character code into the local Aura window within five minutes. Keep the code private. A code works once for one provider. A new code for that provider replaces an unused one.
-4. For ChatGPT, select **Continue with ChatGPT**, sign in to OpenAI and grant plan access if eligible. For Gemini, Aura uses your local CLI session. Choose a model and confirm it.
+No Aura pairing code, shared account, API key or terminal command is needed to sign in. A provider may still ask you to complete its usual account verification. Only approve sign-ins you started yourself.
 
-| Provider | macOS and Linux | Windows PowerShell |
-| --- | --- | --- |
-| ChatGPT | `npm run pair -- chatgpt` | `npm.cmd run pair -- chatgpt` |
-| Gemini | `npm run pair -- gemini` | `npm.cmd run pair -- gemini` |
+- **ChatGPT** — Choose **AI settings → ChatGPT settings → Continue with ChatGPT**. Sign in with OpenAI and approve plan access if eligible. Return to Aura, choose a model and select **Use ChatGPT**.
+- **Gemini** — Install a current version of [Google Antigravity CLI](https://antigravity.google/docs/ide/extensions/acp/) with browser authentication support on the same computer. Aura looks for `agy` on PATH. Choose **AI settings → Gemini settings → Continue with Google**. Choose your account in the default browser, then return to Aura to select a model and choose **Use Gemini**. Aura uses a fresh temporary CLI profile and checks that it starts signed out.
 
-Pairing authorizes a browser on your device. The provider handles account sign-in. The browser session lasts up to 12 hours from the first pairing or until the server restarts. Select **AI settings → Disconnect all AI** to end both connections for this browser. Other people should use separate OS accounts and browser profiles.
+Finish sign-in within 10 minutes. Aura remembers the connection for up to 12 hours per browser session, shared across both providers. Closing the browser or restarting the server can end it earlier. The model picker shows the expiry time. A reload starts in local mode. Select the model again to use an existing connection. **Disconnect all AI** ends both connections for this browser without deleting your study library.
 
 AI actions can share materials and answers with the selected provider. Auto feedback is off by default and can be enabled separately for each provider. Check generated answers against your source. [OpenAI eligibility](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt) · [Manage ChatGPT usage](https://chatgpt.com/settings/usage) · [Data handling](PRIVACY.md)
 
 ## Troubleshooting
 
-- **Expired code** — Generate a fresh code for the same provider on the computer running Aura. Never send a code to anyone.
+- **Sign-in timed out** — Open the provider in AI settings and retry. For Google, check the default browser on the computer running Aura. If Aura detects an existing account in a fresh CLI profile, it stops the connection. Update Antigravity before retrying.
 - **No models** — Check your account access, connectivity and CLI version. The app remains usable in local mode.
 - **Port already in use** — Check whether Aura is already running before starting another copy. The optional Mac service starts at login.
 - **Missing library** — Use the same browser profile and local address. Clearing site data can erase the library.

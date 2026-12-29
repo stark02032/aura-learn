@@ -2,10 +2,15 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 const state = mkdtempSync(join(tmpdir(), "aura-tests-"));
-const env = { ...process.env, AURA_PORT: "13971", AURA_STATE_DIR: state };
+const env = {
+  ...process.env,
+  AURA_PORT: "13971",
+  AURA_STATE_DIR: state,
+  AGY_BIN: resolve("mock-agy.mjs"),
+};
 const server = spawn(
   process.execPath,
   ["--import", "./mock-provider.mjs", "server.mjs"],
