@@ -1,0 +1,30 @@
+{
+  "private": true,
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node run-tests.mjs",
+    "build": "node build.mjs",
+    "prestart": "node build.mjs",
+    "pretest": "node build.mjs",
+    "pair": "node pair.mjs",
+    "release": "node release.mjs"
+  },
+  "dependencies": {
+    "jose": "^6.3.1",
+    "jszip": "^3.10.2",
+    "katex": "^0.19.1",
+    "lucide": "^1.94.0",
+    "pdfjs-dist": "^5.4.624",
+    "playwright-core": "^1.66.1"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3"
+  },
+  "name": "aura-learn",
+  "version": "1.0.0",
+  "license": "MIT",
+  "description": "Local-first study, active recall and practice with optional AI providers",
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}
