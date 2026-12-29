@@ -51,8 +51,6 @@ async function exportStudy(withFiles) {
     "readSize",
     "readingRoom",
     "showTime",
-    "autoCoachChatGPT",
-    "autoCoachGemini",
   ]) {
     const value = localStorage.getItem(key);
     if (value !== null) preferences[key] = value;

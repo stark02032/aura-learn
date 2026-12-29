@@ -27,16 +27,33 @@ const random = () => randomBytes(32).toString("base64url");
 const sessions = new Map();
 const context = new AsyncLocalStorage();
 const profile = () => context.getStore();
-const cookie = "aura_" + port;
+const cookiePrefix = "aura_" + port + "_";
 const lifetime = 12 * 60 * 60 * 1000;
 function sessionFor(req) {
-  const id = req.headers.cookie
-    ?.split(/;\s*/)
-    .find((c) => c.startsWith(cookie + "="))
-    ?.slice(cookie.length + 1);
-  const existing = sessions.get(id);
-  if (existing?.until > Date.now()) return existing;
-  return { account: {}, google: null };
+  const tab = req.headers["x-aura-tab"];
+  const valid =
+    typeof tab === "string" &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(tab);
+  // OAuth redirects cannot set a custom header. Resolve only the session that
+  // initiated this exact state, then validate the attempt cookie and PKCE below.
+  const state =
+    req.method === "GET" && req.url.startsWith("/auth/callback?")
+      ? new URLSearchParams(req.url.slice(req.url.indexOf("?") + 1)).get(
+          "state",
+        )
+      : null;
+  if (valid || state) {
+    for (const part of req.headers.cookie?.split(/;\s*/) || []) {
+      if (!part.startsWith(cookiePrefix)) continue;
+      const [name, id] = part.split("=");
+      const existing = sessions.get(id);
+      if (!existing || existing.cookie !== name || existing.until <= Date.now())
+        continue;
+      if (state ? existing.pending?.state === state : existing.tab === tab)
+        return existing;
+    }
+  }
+  return { account: {}, google: null, tab: valid ? tab : null };
 }
 function clearIfDisconnected(res) {
   const session = profile();
@@ -45,20 +62,22 @@ function clearIfDisconnected(res) {
     return;
   }
   sessions.delete(session.id);
+  if (!session.cookie) return;
   res.appendHeader(
     "Set-Cookie",
-    cookie + "=; Path=/; HttpOnly; Max-Age=0; SameSite=Lax",
+    session.cookie + "=; Path=/; HttpOnly; Max-Age=0; SameSite=Lax",
   );
 }
 function bindSession(res) {
   const current = profile();
   if (current.id) sessions.delete(current.id);
   current.id = random();
+  current.cookie ??= cookiePrefix + randomUUID();
   current.until ??= Date.now() + lifetime;
   sessions.set(current.id, current);
   res.appendHeader(
     "Set-Cookie",
-    cookie + "=" + current.id + "; Path=/; HttpOnly; SameSite=Lax",
+    current.cookie + "=" + current.id + "; Path=/; HttpOnly; SameSite=Lax",
   );
 }
 setInterval(() => {
@@ -96,7 +115,8 @@ function authorize(res) {
   };
   res.appendHeader(
     "Set-Cookie",
-    "attempt=" +
+    profile().cookie +
+      "_attempt=" +
       binding +
       "; HttpOnly; SameSite=Lax; Path=/auth/callback; Max-Age=600",
   );
@@ -644,6 +664,8 @@ async function handleRequest(req, res) {
       busy: activeAborts.size > 0,
     });
 
+  if (path !== "/auth/callback" && !session.tab)
+    return json({ error: "Open Aura Learn in a new tab to sign in." });
   const ac = new AbortController();
   activeAborts.add(ac);
   session.inFlight ??= new Set();
@@ -676,7 +698,9 @@ async function handleRequest(req, res) {
         !a ||
         a.until < Date.now() ||
         p.get("state") !== a.state ||
-        !req.headers.cookie?.split("; ").includes("attempt=" + a.binding)
+        !req.headers.cookie
+          ?.split("; ")
+          .includes(session.cookie + "_attempt=" + a.binding)
       )
         throw Error();
       session.pending = null;

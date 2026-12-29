@@ -19,6 +19,7 @@ export const modules = [
   "book",
   "earlyStudy",
   "generation",
+  "tabSession",
   "providers",
   "export",
   "studio",

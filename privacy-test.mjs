@@ -6,7 +6,9 @@ import JSZip from "jszip";
 const origin = "http://127.0.0.1:13971";
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
-  const a = await browser.newPage(),
+  const context = await browser.newContext();
+  context.setDefaultTimeout(6000);
+  const a = await context.newPage(),
     b = await browser.newPage();
   for (const page of [a, b]) {
     page.setDefaultTimeout(6000);
@@ -20,7 +22,10 @@ try {
         (
           await fetch("/" + path, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              "X-Aura-Tab": sessionStorage.auraTab,
+            },
             body: JSON.stringify(body),
           })
         ).json(),
@@ -28,6 +33,7 @@ try {
     );
   const callback = async (page, id) => {
     const { url } = await post(page, "login");
+    await page.evaluate(() => (sessionStorage.pendingLogin = "openai"));
     const q = new URL(url).searchParams;
     assert(!q.has("id_token_hint"));
     return (
@@ -56,11 +62,14 @@ try {
   const one = await callback(a, "one"),
     two = await callback(b, "two");
   await a.goto(one);
+  await a.locator('[data-act="ai"]').waitFor();
+  await a.keyboard.press("Escape");
   assert.equal(new URL(a.url()).search === "?failed", false);
   assert.equal((await post(a, "status")).signed, true);
   assert.equal((await post(b, "status")).signed, false);
   assert.match((await post(b, "models")).error, /Reconnect/);
   await b.goto(two);
+  await b.locator('[data-act="ai"]').waitFor();
   assert.deepEqual((await post(a, "models")).models, [["one", "one"]]);
   assert.deepEqual((await post(b, "models")).models, [["two", "two"]]);
   await post(b, "logout");
@@ -87,8 +96,48 @@ try {
     ).error,
     /Sign in/,
   );
+  await action("autoCoach:google");
   await action("acp");
+  // These pages share a cookie jar. Neither a new tab nor an opener copy can
+  // use the first tab's connected accounts or consent to automatic feedback.
+  const sibling = await a.context().newPage();
+  await sibling.goto(origin);
+  await sibling.locator("#source").waitFor();
+  const popupReady = a.waitForEvent("popup");
+  await a.evaluate(() => {
+    window.open("/", "_blank");
+  });
+  const popup = await popupReady;
+  await popup.locator("#source").waitFor();
+  for (const other of [sibling, popup]) {
+    const status = await post(other, "status");
+    assert.equal(status.signed, false);
+    assert.equal(status.acp.connected, false);
+    assert.equal(
+      await other.evaluate(() => sessionStorage.getItem("autoCoachGemini")),
+      null,
+    );
+    assert.match((await post(other, "models")).error, /Reconnect/);
+    assert.match((await post(other, "gemini-models")).error, /Sign in/);
+    assert.match(
+      (await post(other, "generate", { model: "one" })).error,
+      /Sign in/,
+    );
+  }
+  await popup.close();
+  await sibling.goto(await callback(sibling, "third"));
+  await sibling.locator('[data-act="ai"]').waitFor();
+  assert.deepEqual((await post(sibling, "models")).models, [
+    ["third", "third"],
+  ]);
+  assert.deepEqual((await post(a, "models")).models, [["one", "one"]]);
   await a.reload();
+  await a.locator("#source").waitFor();
+  assert.deepEqual((await post(a, "models")).models, [["one", "one"]]);
+  assert.equal(await a.evaluate(() => sessionStorage.autoCoachGemini), "on");
+  console.log(
+    "Passed isolation between tabs, opener copies and separate browser profiles",
+  );
   assert.equal((await post(a, "status")).acp.connected, true);
   await post(a, "google-logout");
   assert.equal((await post(a, "status")).signed, true);
@@ -136,13 +185,18 @@ try {
       /private-canary|private-one|access_token|refresh_token|id_token/,
     );
     assert(!raw.includes("test-login"));
+    assert(!raw.includes(await a.evaluate(() => sessionStorage.auraTab)));
     await click("close");
   }
   assert((await post(a, "google-login")).connected);
   await action("settings");
   await action("disconnectAll");
   await Promise.all([a.waitForEvent("load"), action("endConnections")]);
+  await a.locator("#source").waitFor();
   const after = await post(a, "status");
+  assert.deepEqual((await post(sibling, "models")).models, [
+    ["third", "third"],
+  ]);
   assert.equal(after.signed, false);
   assert.equal(after.acp.connected, false);
   await a.locator("#source").waitFor();

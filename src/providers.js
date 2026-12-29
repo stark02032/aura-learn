@@ -58,7 +58,7 @@ function settings() {
       "Gemini settings",
     ],
   ];
-  modal.innerHTML = `<h2>Learning engine</h2><p>Every page load starts in local mode. Choosing an AI model enables it for this page.</p>
+  modal.innerHTML = `<h2>Learning engine</h2><p>AI sign-in is private to this tab for up to 12 hours. New tabs start signed out. Use separate browser profiles to keep study libraries private.</p>
     <div class="engineList">${choices
       .map(
         ([id, title, description, action]) =>
@@ -123,7 +123,7 @@ async function providerSettings(google) {
         : "No models available. Check your connection and plan access.",
       btn(google ? "google" : "openai", "Retry") + logout + back,
     );
-  const preferred = localStorage.getItem(
+  const preferred = sessionStorage.getItem(
     google ? "preferredGemini" : "preferredModel",
   );
   const options = result.models
@@ -134,7 +134,7 @@ async function providerSettings(google) {
     .join("");
   pop(
     title,
-    `<small>${esc(expiry)}</small><br>AI actions send relevant materials and study context to ${google ? "Google through Antigravity" : "OpenAI"}. Usage limits may apply. ${google ? "" : manageUsage()} <br><br><label>Model <select id="providerModel">${options}</select></label><br><br>${btn("autoCoach:" + (google ? "google" : "openai"), localStorage.getItem(feedbackKey(google)) === "on" ? "Auto feedback on" : "Auto feedback off", "sparkles", "outline")}<br><small>Automatic feedback sends unmatched attempts when you check answers.</small>`,
+    `<small>${esc(expiry)}</small><br>AI actions send relevant materials and study context to ${google ? "Google through Antigravity" : "OpenAI"}. Usage limits may apply. ${google ? "" : manageUsage()} <br><br><label>Model <select id="providerModel">${options}</select></label><br><br>${btn("autoCoach:" + (google ? "google" : "openai"), sessionStorage.getItem(feedbackKey(google)) === "on" ? "Auto feedback on" : "Auto feedback off", "sparkles", "outline")}<br><small>Automatic feedback sends unmatched attempts when you check answers.</small>`,
     btn(
       google ? "acp" : "ai",
       google ? "Use Gemini" : "Use ChatGPT",

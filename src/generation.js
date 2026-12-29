@@ -67,6 +67,7 @@ async function requestLesson(body, signal, report) {
     headers: {
       "Content-Type": "application/json",
       Accept: "application/x-ndjson",
+      "X-Aura-Tab": authTabKey,
     },
     body: JSON.stringify(body),
     signal,

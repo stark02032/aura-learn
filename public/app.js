@@ -1693,7 +1693,7 @@ const autoFeedback = (d) =>
   cloud &&
   d.subject === "AI session" &&
   d.mode !== "Exact recall" &&
-  localStorage.getItem(feedbackKey(isGemini(model))) === "on";
+  sessionStorage.getItem(feedbackKey(isGemini(model))) === "on";
 let sessionResults = [];
 function guideInfo(action) {
   if (action === "audit")
@@ -3857,6 +3857,7 @@ async function requestLesson(body, signal, report) {
     headers: {
       "Content-Type": "application/json",
       Accept: "application/x-ndjson",
+      "X-Aura-Tab": authTabKey,
     },
     body: JSON.stringify(body),
     signal,
@@ -4206,6 +4207,56 @@ async function prepareLesson({
   }
 }
 
+// A fresh tab starts disconnected, even if the browser copied an opener's storage.
+// Only the originating tab can reuse the cookie after a reload or OAuth redirect.
+const authTabKey = await (async () => {
+  const storage = sessionStorage;
+  const resume =
+    performance.getEntriesByType("navigation")[0]?.type === "reload" ||
+    (storage.pendingLogin === "openai" &&
+      ["?connected", "?failed", "?denied"].includes(location.search));
+  function fresh() {
+    storage.auraTab = crypto.randomUUID();
+    storage.auraWindow = crypto.randomUUID();
+    for (const k of [
+      "pendingLogin",
+      "preferredGemini",
+      "preferredModel",
+      "autoCoachGemini",
+      "autoCoachChatGPT",
+    ])
+      storage.removeItem(k);
+  }
+  if (!resume || !storage.auraTab || !storage.auraWindow) fresh();
+  if (navigator.locks) {
+    // The lock name is separate from the key sent to the server.
+    const claim = () =>
+      new Promise((resolve, reject) => {
+        navigator.locks
+          .request(
+            "aura-window-" + storage.auraWindow,
+            { ifAvailable: true },
+            (lock) => {
+              resolve(!!lock);
+              if (lock)
+                return new Promise((release) =>
+                  window.addEventListener("pagehide", release, { once: true }),
+                );
+            },
+          )
+          .catch(reject);
+      });
+    if (!(await claim())) {
+      fresh();
+      await claim();
+    }
+  }
+  return storage.auraTab;
+})();
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) location.reload();
+});
+
 function manageUsage() {
   return '<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</a>';
 }
@@ -4266,7 +4317,7 @@ function settings() {
       "Gemini settings",
     ],
   ];
-  modal.innerHTML = `<h2>Learning engine</h2><p>Every page load starts in local mode. Choosing an AI model enables it for this page.</p>
+  modal.innerHTML = `<h2>Learning engine</h2><p>AI sign-in is private to this tab for up to 12 hours. New tabs start signed out. Use separate browser profiles to keep study libraries private.</p>
     <div class="engineList">${choices
       .map(
         ([id, title, description, action]) =>
@@ -4331,7 +4382,7 @@ async function providerSettings(google) {
         : "No models available. Check your connection and plan access.",
       btn(google ? "google" : "openai", "Retry") + logout + back,
     );
-  const preferred = localStorage.getItem(
+  const preferred = sessionStorage.getItem(
     google ? "preferredGemini" : "preferredModel",
   );
   const options = result.models
@@ -4342,7 +4393,7 @@ async function providerSettings(google) {
     .join("");
   pop(
     title,
-    `<small>${esc(expiry)}</small><br>AI actions send relevant materials and study context to ${google ? "Google through Antigravity" : "OpenAI"}. Usage limits may apply. ${google ? "" : manageUsage()} <br><br><label>Model <select id="providerModel">${options}</select></label><br><br>${btn("autoCoach:" + (google ? "google" : "openai"), localStorage.getItem(feedbackKey(google)) === "on" ? "Auto feedback on" : "Auto feedback off", "sparkles", "outline")}<br><small>Automatic feedback sends unmatched attempts when you check answers.</small>`,
+    `<small>${esc(expiry)}</small><br>AI actions send relevant materials and study context to ${google ? "Google through Antigravity" : "OpenAI"}. Usage limits may apply. ${google ? "" : manageUsage()} <br><br><label>Model <select id="providerModel">${options}</select></label><br><br>${btn("autoCoach:" + (google ? "google" : "openai"), sessionStorage.getItem(feedbackKey(google)) === "on" ? "Auto feedback on" : "Auto feedback off", "sparkles", "outline")}<br><small>Automatic feedback sends unmatched attempts when you check answers.</small>`,
     btn(
       google ? "acp" : "ai",
       google ? "Use Gemini" : "Use ChatGPT",
@@ -4407,8 +4458,6 @@ async function exportStudy(withFiles) {
     "readSize",
     "readingRoom",
     "showTime",
-    "autoCoachChatGPT",
-    "autoCoachGemini",
   ]) {
     const value = localStorage.getItem(key);
     if (value !== null) preferences[key] = value;
@@ -4505,7 +4554,7 @@ function pop(title, body, buttons = btn("close", "Got it", "", "primary")) {
 async function api(path, data = {}, signal) {
   const res = await fetch("/" + path, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Aura-Tab": authTabKey },
     body: JSON.stringify(data),
     signal,
   });
@@ -5335,8 +5384,8 @@ document.onclick = async (e) => {
     if (act === "googleLogin") return await googleSignIn();
     if (act === "googleLogout") {
       await api("google-logout");
-      localStorage.removeItem("preferredGemini");
-      localStorage.removeItem(feedbackKey(true));
+      sessionStorage.removeItem("preferredGemini");
+      sessionStorage.removeItem(feedbackKey(true));
       return location.reload();
     }
     if (act === "login") {
@@ -5347,17 +5396,17 @@ document.onclick = async (e) => {
     if (act === "disconnectAll")
       return pop(
         "Disconnect all AI?",
-        "This ends both AI connections for this browser and returns to local mode. Your library stays here. Other tabs using this profile will also lose access. Your regular browser and CLI accounts stay signed in.",
+        "This ends both AI connections in this tab and returns to local mode. Your study library and other tabs stay unchanged. Your regular browser and CLI accounts stay signed in.",
         btn("settings", "Cancel", "", "outline") +
           btn("endConnections", "Disconnect all AI", "unplug", "primary"),
       );
     if (act === "logout" || act === "endConnections") {
       if (act === "endConnections") {
-        localStorage.removeItem("preferredGemini");
-        localStorage.removeItem(feedbackKey(true));
+        sessionStorage.removeItem("preferredGemini");
+        sessionStorage.removeItem(feedbackKey(true));
       }
-      localStorage.removeItem("preferredModel");
-      localStorage.removeItem(feedbackKey(false));
+      sessionStorage.removeItem("preferredModel");
+      sessionStorage.removeItem(feedbackKey(false));
       const r = await api(act === "endConnections" ? "disconnect" : "logout");
       if (!r.revoked)
         alert("Signed out locally. Disconnect the app in ChatGPT settings.");
@@ -5369,7 +5418,7 @@ document.onclick = async (e) => {
       model = selected;
       cloud = !!model;
       if (cloud)
-        localStorage.setItem(
+        sessionStorage.setItem(
           act === "acp" ? "preferredGemini" : "preferredModel",
           model,
         );
@@ -5472,8 +5521,8 @@ document.onclick = async (e) => {
     if (act === "guide") return await runGuide(arg);
     if (act === "autoCoach") {
       const key = feedbackKey(arg === "google");
-      const active = localStorage.getItem(key) !== "on";
-      localStorage.setItem(key, active ? "on" : "off");
+      const active = sessionStorage.getItem(key) !== "on";
+      sessionStorage.setItem(key, active ? "on" : "off");
       b.textContent = active ? "Auto feedback on" : "Auto feedback off";
     }
     if (act === "hint") {

@@ -23,7 +23,7 @@ const autoFeedback = (d) =>
   cloud &&
   d.subject === "AI session" &&
   d.mode !== "Exact recall" &&
-  localStorage.getItem(feedbackKey(isGemini(model))) === "on";
+  sessionStorage.getItem(feedbackKey(isGemini(model))) === "on";
 let sessionResults = [];
 function guideInfo(action) {
   if (action === "audit")

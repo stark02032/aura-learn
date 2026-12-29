@@ -31,7 +31,7 @@ function pop(title, body, buttons = btn("close", "Got it", "", "primary")) {
 async function api(path, data = {}, signal) {
   const res = await fetch("/" + path, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Aura-Tab": authTabKey },
     body: JSON.stringify(data),
     signal,
   });
@@ -861,8 +861,8 @@ document.onclick = async (e) => {
     if (act === "googleLogin") return await googleSignIn();
     if (act === "googleLogout") {
       await api("google-logout");
-      localStorage.removeItem("preferredGemini");
-      localStorage.removeItem(feedbackKey(true));
+      sessionStorage.removeItem("preferredGemini");
+      sessionStorage.removeItem(feedbackKey(true));
       return location.reload();
     }
     if (act === "login") {
@@ -873,17 +873,17 @@ document.onclick = async (e) => {
     if (act === "disconnectAll")
       return pop(
         "Disconnect all AI?",
-        "This ends both AI connections for this browser and returns to local mode. Your library stays here. Other tabs using this profile will also lose access. Your regular browser and CLI accounts stay signed in.",
+        "This ends both AI connections in this tab and returns to local mode. Your study library and other tabs stay unchanged. Your regular browser and CLI accounts stay signed in.",
         btn("settings", "Cancel", "", "outline") +
           btn("endConnections", "Disconnect all AI", "unplug", "primary"),
       );
     if (act === "logout" || act === "endConnections") {
       if (act === "endConnections") {
-        localStorage.removeItem("preferredGemini");
-        localStorage.removeItem(feedbackKey(true));
+        sessionStorage.removeItem("preferredGemini");
+        sessionStorage.removeItem(feedbackKey(true));
       }
-      localStorage.removeItem("preferredModel");
-      localStorage.removeItem(feedbackKey(false));
+      sessionStorage.removeItem("preferredModel");
+      sessionStorage.removeItem(feedbackKey(false));
       const r = await api(act === "endConnections" ? "disconnect" : "logout");
       if (!r.revoked)
         alert("Signed out locally. Disconnect the app in ChatGPT settings.");
@@ -895,7 +895,7 @@ document.onclick = async (e) => {
       model = selected;
       cloud = !!model;
       if (cloud)
-        localStorage.setItem(
+        sessionStorage.setItem(
           act === "acp" ? "preferredGemini" : "preferredModel",
           model,
         );
@@ -998,8 +998,8 @@ document.onclick = async (e) => {
     if (act === "guide") return await runGuide(arg);
     if (act === "autoCoach") {
       const key = feedbackKey(arg === "google");
-      const active = localStorage.getItem(key) !== "on";
-      localStorage.setItem(key, active ? "on" : "off");
+      const active = sessionStorage.getItem(key) !== "on";
+      sessionStorage.setItem(key, active ? "on" : "off");
       b.textContent = active ? "Auto feedback on" : "Auto feedback off";
     }
     if (act === "hint") {

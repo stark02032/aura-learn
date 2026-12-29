@@ -10,7 +10,7 @@ Include the affected release or commit, operating system, expected behaviour, ob
 
 ## If access was exposed
 
-1. In AI settings, select **Disconnect all AI**. Stop and restart the Aura server to invalidate all browser sessions.
+1. In AI settings, select **Disconnect all AI** for the current tab. Stop and restart the Aura server to invalidate all browser sessions.
 2. Revoke access through the affected provider and review usage. Sign out of Antigravity if its account is affected.
 3. Decline unexpected sign-in requests. Only approve a provider request you initiated in Aura.
 4. Treat a shared study export as a disclosure of its contents. Revoking a sign-in cannot recall downloaded files.
