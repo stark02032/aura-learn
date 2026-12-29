@@ -94,7 +94,7 @@ function deskHeader() {
     h = now.getHours(),
     greeting =
       h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
-  const name = localStorage.learnerName ?? "Yash";
+  const name = localStorage.learnerName ?? "";
   return `<header class="welcome"><h1>${greeting}${name ? ", " + esc(name) : ""}.</h1><div class="line">${btn("roomSettings", "<span class='srOnly'>Reading preferences</span>", "sliders-horizontal", "outline")}<span class="date">${icon("calendar-days")}${now.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</span>${btn("profile", esc((name[0] || "A").toUpperCase()), "", "avatar")}</div></header>`;
 }
 function timeLabel() {
@@ -181,7 +181,7 @@ function deskActions(act, arg) {
   if (act === "profile")
     pop(
       "Your study space",
-      `<label>Display name<input id="name" maxlength="25" value="${esc(localStorage.learnerName ?? "Yash")}"></label>`,
+      `<label>Display name<input id="name" maxlength="25" value="${esc(localStorage.learnerName ?? "")}"></label>`,
       btn("close", "Cancel") + btn("saveName", "Save", "", "primary"),
     );
   if (act === "saveName") {

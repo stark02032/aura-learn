@@ -54,6 +54,9 @@ try {
       .locator('[data-act="' + act + '"]:visible')
       .first()
       .click();
+  await action("profile");
+  assert.equal(await a.inputValue("#name"), "");
+  await action("close");
   await action("settings");
   await action("openai");
   await a.locator('[data-act="login"]').waitFor();
